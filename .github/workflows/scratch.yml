@@ -1,0 +1,23 @@
+name: scratch
+on: create
+permissions:
+  contents: read
+jobs:
+  tests:
+    if: startsWith(github.ref_name, 'scratch-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 3 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 8, cache: maven }
+      - run: mvn install -B -q -T 2C -Drat.skip=true -DskipTests -pl paimon-core -am > /tmp/b.txt 2>&1 || (tail -60 /tmp/b.txt; exit 1)
+      - name: Limit tests without the fix, must fail
+        run: |
+          git checkout HEAD~2 -- paimon-core/src/main
+          mvn test -B -Drat.skip=true -pl paimon-core -Dtest='PrimaryKeySimpleTableTest#*Limit*' -DfailIfNoTests=false > /tmp/red.txt 2>&1 || true
+          grep -aE "Tests run|ERROR.*Test|xpect" /tmp/red.txt | head -20
+          git checkout HEAD -- paimon-core/src/main
+      - name: All paimon-core tests
+        run: mvn verify -B -Drat.skip=true -pl paimon-core > /tmp/all.txt 2>&1 || (grep -aE "ERROR|FAIL" /tmp/all.txt | head -60; exit 1); grep -aE "Tests run:.*Fail|BUILD" /tmp/all.txt | grep -v " in org" | tail
