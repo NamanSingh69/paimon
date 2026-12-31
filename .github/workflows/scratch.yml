@@ -1,0 +1,25 @@
+name: scratch
+on:
+  create:
+  push: { branches: [ 'scratch-*' ] }
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    if: startsWith(github.ref_name, 'scratch-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 8, cache: maven }
+      - name: Build
+        run: |
+          mvn install -B -q -T 2C -DskipTests -Dcheckstyle.skip -Dspotless.check.skip=true -Drat.skip=true -Denforcer.skip=true -Dmaven.javadoc.skip=true -pl paimon-core,paimon-format -am > /tmp/b.txt 2>&1 || (tail -60 /tmp/b.txt; exit 1)
+          mvn -B -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt -Dmdep.includeScope=test -pl paimon-core || true
+      - name: Fuzz
+        run: |
+          mkdir -p /tmp/o; CP=paimon-core/target/classes:$(cat /tmp/cp.txt); F=$(ls paimon-format/target/paimon-format-*.jar | grep -v -e sources -e tests -e original | head -1)
+          javac -nowarn -encoding UTF-8 -d /tmp/o -cp "$CP:$F" fuzz/*.java
+          for i in 1 2 3 4; do java -Xmx3g -cp "/tmp/o:$CP:$F" MergeFuzz ${i}000000 ${SECS:-900} /tmp/w$i > /tmp/r$i.txt 2>/tmp/e$i.txt & done; wait
+          cat /tmp/r*.txt | cut -c1-1800; tail -5 /tmp/e1.txt | cut -c1-300
